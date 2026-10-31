@@ -3,8 +3,9 @@ package com.marco.mleq.audio
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.ln
+import kotlin.math.log2
+import kotlin.math.pow
+import kotlin.math.sqrt
 
 /**
  * Import/export dei preset nel formato testo di Poweramp / AutoEQ:
@@ -13,9 +14,9 @@ import kotlin.math.ln
  *   Filter 1: ON LS Fc 105 Hz Gain 6.5 dB Q 0.70
  *   Filter 2: ON PK Fc 1000 Hz Gain -2.0 dB Q 1.41
  *
- * I filtri diventano bande dell'equalizzatore parametrico (fino a 16); la riga
- * "GraphicEQ: 20 0; 25 1.5; ..." diventa invece la curva del grafico a 15 bande.
- * Accetta anche il JSON di Poweramp e il separatore decimale con la virgola.
+ * I filtri vengono trasformati nella loro curva (calcolata su 31 punti a 1/3 d'ottava), che poi si
+ * adatta al numero di bande scelto. Va bene anche la riga "GraphicEQ: 20 0; 25 1.5; ..." e il JSON
+ * di Poweramp; il separatore decimale può essere la virgola.
  */
 object PresetText {
     private val filterRe = Regex(
@@ -26,15 +27,10 @@ object PresetText {
 
     private fun num(s: String): Float? = s.trim().replace(',', '.').toFloatOrNull()
 
-    private fun typeOf(code: String): FilterType? = when (code.uppercase(Locale.ROOT)) {
-        "PK", "PEQ", "PEAK" -> FilterType.Peak
-        "LS", "LSC", "LSQ" -> FilterType.LowShelf
-        "HS", "HSC", "HSQ" -> FilterType.HighShelf
-        "LP", "LPQ" -> FilterType.LowPass
-        "HP", "HPQ" -> FilterType.HighPass
-        "BP" -> FilterType.BandPass
-        "NO", "NOTCH" -> FilterType.Notch
-        "AP" -> FilterType.AllPass
+    private fun typeOf(code: String): String? = when (code.uppercase(Locale.ROOT)) {
+        "PK", "PEQ", "PEAK" -> "PK"
+        "LS", "LSC", "LSQ" -> "LS"
+        "HS", "HSC", "HSQ" -> "HS"
         else -> null
     }
 
@@ -70,7 +66,7 @@ object PresetText {
     /** Preset letto, oppure null se il testo non è riconoscibile. */
     fun parse(text: String): EqPart? {
         var preamp = 0f
-        val bands = ArrayList<PeqBand>()
+        val filters = ArrayList<FilterSpec>()
         var graphic: List<Pair<Float, Float>>? = null
         var found = false
         for (raw in text.lines()) {
@@ -87,77 +83,46 @@ object PresetText {
             }
             val m = filterRe.find(line) ?: continue
             found = true
-            val on = m.groupValues[1].equals("ON", ignoreCase = true)
+            if (!m.groupValues[1].equals("ON", ignoreCase = true)) continue
             val type = typeOf(m.groupValues[2]) ?: continue
             val f = num(m.groupValues[3]) ?: continue
             val g = m.groupValues[4].let { if (it.isEmpty()) 0f else num(it) ?: 0f }
             val q = m.groupValues[5].let { if (it.isEmpty()) 0.707f else num(it) ?: 0.707f }
-            if (bands.size < DspSettings.PARAM_BANDS) bands.add(PeqBand(on, type, f, g, q).clamped())
+            filters.add(FilterSpec(type, f.coerceIn(20f, 20000f), g.coerceIn(-15f, 15f), q.coerceIn(0.1f, 18f)))
         }
         if (!found) return null
-        val pre = preamp.coerceIn(-24f, 24f)
+        val pre = preamp.coerceIn(-12f, 12f)
         val gr = graphic
-        if (gr != null) {
-            val gains = DspSettings.GRAPHIC_FREQS.map { interpolate(gr, it).coerceIn(-DspSettings.GRAPHIC_GAIN, DspSettings.GRAPHIC_GAIN) }
-            return EqPart(Modes.EQ_GRAPHIC, gains, true, DspSettings.defaultParametric(), pre)
-        }
-        val def = DspSettings.defaultParametric()
-        val list = List(DspSettings.PARAM_BANDS) { i -> bands.getOrNull(i) ?: def[i].copy(on = false) }
-        return EqPart(Modes.EQ_PARAMETRIC, List(DspSettings.GRAPHIC_BANDS) { 0f }, true, list, pre)
+        if (gr != null) return EqPart(gr.map { it.first }, gr.map { it.second.coerceIn(-DspSettings.GAIN, DspSettings.GAIN) }, pre)
+        val at = DspSettings.freqsFor(31)
+        val curve = at.map { f -> filters.sumOf { s -> DspSettings.filterDb(s.type, s.freq, s.gain, s.q, f).toDouble() }.toFloat().coerceIn(-DspSettings.GAIN, DspSettings.GAIN) }
+        return EqPart(at, curve, pre)
     }
 
-    /** Interpolazione lineare in dB su scala logaritmica di frequenza. */
-    private fun interpolate(pts: List<Pair<Float, Float>>, f: Float): Float {
-        if (f <= pts.first().first) return pts.first().second
-        if (f >= pts.last().first) return pts.last().second
-        for (i in 1 until pts.size) {
-            val (f1, g1) = pts[i]
-            if (f <= f1) {
-                val (f0, g0) = pts[i - 1]
-                val t = (ln(f / f0) / ln(f1 / f0)).toFloat()
-                return g0 + (g1 - g0) * t
-            }
-        }
-        return pts.last().second
+    /** Q delle bande come nel motore: le campane si toccano a metà strada tra le vicine. */
+    fun bandQ(freqs: List<Float>, i: Int): Float {
+        val n = freqs.size
+        val oct = when {
+            n < 2 -> 2.0
+            i == 0 -> log2(freqs[1] / freqs[0]).toDouble()
+            i == n - 1 -> log2(freqs[n - 1] / freqs[n - 2]).toDouble()
+            else -> 0.5 * log2(freqs[i + 1] / freqs[i - 1]).toDouble()
+        }.coerceIn(0.2, 3.0)
+        val r = 2.0.pow(oct)
+        return (sqrt(r) / (r - 1)).toFloat()
     }
 
-    /** Testo AutoEQ/Poweramp del preset (il grafico diventa 15 campane). */
-    fun export(p: EqPart): String {
+    /** Testo AutoEQ/Poweramp delle impostazioni attuali (una campana per banda). */
+    fun export(s: DspSettings): String {
         fun f(v: Float, d: Int) = String.format(Locale.US, "%.${d}f", v)
         val sb = StringBuilder()
-        sb.append("Preamp: ").append(f(p.preampDb, 1)).append(" dB\n")
+        sb.append("Preamp: ").append(f(if (s.preampOn) s.preampDb else 0f, 1)).append(" dB\n")
+        val fr = s.freqs
         var n = 1
-        if (p.mode == Modes.EQ_GRAPHIC) {
-            for (i in 0 until DspSettings.GRAPHIC_BANDS) {
-                val g = p.graphic.getOrElse(i) { 0f }
-                if (abs(g) < 0.05f) continue
-                sb.append("Filter ${n++}: ON PK Fc ${f(DspSettings.GRAPHIC_FREQS[i], 0)} Hz Gain ${f(g, 1)} dB Q 2.15\n")
-            }
-        } else {
-            for (b in p.parametric) {
-                if (!b.on) continue
-                sb.append("Filter ${n++}: ON ${b.type.short} Fc ${f(b.freq, 0)} Hz Gain ${f(b.gain, 1)} dB Q ${f(b.q, 2)}\n")
-            }
+        for (i in fr.indices) {
+            val g = s.graphic.getOrElse(i) { 0f }
+            sb.append("Filter ${n++}: ON PK Fc ${f(fr[i], 0)} Hz Gain ${f(g, 1)} dB Q ${f(bandQ(fr, i), 2)}\n")
         }
         return sb.toString()
-    }
-
-    /** JSON di Poweramp (elenco con un preset; solo campane e shelf). */
-    fun exportPoweramp(name: String, p: EqPart): String {
-        val bands = JSONArray()
-        fun band(type: Int, f: Float, q: Float, g: Float) = JSONObject()
-            .put("type", type).put("channels", 0).put("frequency", f.toDouble())
-            .put("q", q.toDouble()).put("gain", g.toDouble()).put("color", 0)
-        if (p.mode == Modes.EQ_GRAPHIC) {
-            for (i in 0 until DspSettings.GRAPHIC_BANDS) bands.put(band(2, DspSettings.GRAPHIC_FREQS[i], 2.15f, p.graphic.getOrElse(i) { 0f }))
-        } else {
-            for (b in p.parametric) {
-                if (!b.on) continue
-                val t = when (b.type) { FilterType.LowShelf -> 0; FilterType.HighShelf -> 1; FilterType.Peak -> 2; else -> continue }
-                bands.put(band(t, b.freq, b.q, b.gain))
-            }
-        }
-        val o = JSONObject().put("name", name).put("preamp", p.preampDb.toDouble()).put("parametric", true).put("bands", bands)
-        return JSONArray().put(o).toString(2)
     }
 }

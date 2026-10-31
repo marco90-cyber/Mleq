@@ -15,17 +15,7 @@
 
 namespace mleq {
 
-constexpr int kGraphicBands = 15;
-constexpr int kParamBands = 16;
-
-/** Centri ISO del grafico a 15 bande (2/3 d'ottava). */
-constexpr double kGraphicFreqs[kGraphicBands] = {25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000};
-
-struct ParamBand {
-    bool on = false;
-    int type = 0;  // FilterType
-    double freq = 1000, gain = 0, q = 1;
-};
+constexpr int kMaxBands = 31;   // equalizzatore grafico: da 3 a 31 bande
 
 struct Params {
     bool master = false;          // false = bypass totale (bit-exact)
@@ -33,10 +23,11 @@ struct Params {
     double replayGainDb = 0;      // da tag o misurato
     bool autoHeadroom = true;     // abbassa l'ingresso del rinforzo lineare massimo
 
-    int eqMode = 0;               // 0 = spento, 1 = grafico, 2 = parametrico
-    double geq[kGraphicBands] = {};
-    bool geqFaithful = false;
-    ParamBand peq[kParamBands];
+    bool eqOn = false;            // equalizzatore grafico
+    int geqN = 10;                // numero di bande
+    double geqF[kMaxBands] = {31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
+    double geq[kMaxBands] = {};   // guadagni in dB
+    bool geqFaithful = true;
 
     double bassDb = 0, bassFreq = 90, bassQ = 0.8;        // toni (come Poweramp)
     double trebleDb = 0, trebleFreq = 10000, trebleQ = 0.6;
@@ -51,11 +42,6 @@ struct Params {
     bool loudnessOn = false; double loudnessAmount = 0.7, volume = 1.0;
 
     bool limOn = true; double limThr = -0.5, limRel = 80;
-
-    Params() {
-        static const double f[kParamBands] = {32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000, 100, 300, 800, 3000, 6000, 12000};
-        for (int i = 0; i < kParamBands; i++) { peq[i].freq = f[i]; peq[i].on = i < 10; }
-    }
 };
 
 namespace params {
@@ -70,28 +56,20 @@ inline void apply(Params& p, const std::string& k, const std::string& v) {
     else if (is("pre")) p.preampDb = clampd(d, -24, 24);
     else if (is("rg")) p.replayGainDb = clampd(d, -30, 15);
     else if (is("headroom")) p.autoHeadroom = b;
-    else if (is("eq")) p.eqMode = static_cast<int>(clampd(d, 0, 2));
+    else if (is("eq")) p.eqOn = b;
     else if (is("geq.faithful")) p.geqFaithful = b;
-    else if (k.rfind("geq.", 0) == 0) {
-        const int i = std::atoi(k.c_str() + 4);
-        if (i >= 0 && i < kGraphicBands) p.geq[i] = clampd(d, -15, 15);
-    } else if (k.rfind("peq.", 0) == 0) {
-        const int i = std::atoi(k.c_str() + 4);
-        if (i < 0 || i >= kParamBands) return;
-        // on,tipo,frequenza,guadagno,Q
-        double vals[5] = {0, 0, 1000, 0, 1};
+    else if (is("geq.n")) p.geqN = static_cast<int>(clampd(d, 1, kMaxBands));
+    else if (is("geq.f") || is("geq.g")) {
+        // elenco separato da virgole
+        double* dst = is("geq.f") ? p.geqF : p.geq;
         const char* s = v.c_str();
-        for (int j = 0; j < 5 && *s; j++) {
+        for (int j = 0; j < kMaxBands && *s; j++) {
             char* end = nullptr;
-            vals[j] = std::strtod(s, &end);
+            const double x = std::strtod(s, &end);
+            if (end == s) break;
+            dst[j] = is("geq.f") ? clampd(x, 20, 20000) : clampd(x, -15, 15);
             s = (*end == ',') ? end + 1 : end;
         }
-        ParamBand& q = p.peq[i];
-        q.on = vals[0] != 0;
-        q.type = static_cast<int>(clampd(vals[1], 0, 7));
-        q.freq = clampd(vals[2], 20, 20000);
-        q.gain = clampd(vals[3], -15, 15);
-        q.q = clampd(vals[4], 0.1, 18);
     }
     else if (is("bass")) p.bassDb = clampd(d, -15, 15);
     else if (is("bass.f")) p.bassFreq = clampd(d, 20, 1000);

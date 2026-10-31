@@ -41,9 +41,9 @@ class NativeDsp {
         return out
     }
 
-    /** Guadagni realmente applicati alle 15 bande del grafico (curva fedele). */
+    /** Guadagni realmente applicati alle bande del grafico (curva fedele), fino a 31. */
     fun graphicApplied(): DoubleArray {
-        val out = DoubleArray(DspSettings.GRAPHIC_BANDS)
+        val out = DoubleArray(31)
         if (handle != 0L) nGraphicApplied(handle, out)
         return out
     }

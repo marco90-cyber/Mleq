@@ -65,10 +65,10 @@ JNIEXPORT void JNICALL Java_com_marco_mleq_audio_NativeDsp_nResponse(JNIEnv* env
     env->SetDoubleArrayRegion(out, 0, n, r.data());
 }
 
-// Guadagni reali delle 15 bande del grafico (con la "curva fedele" sono ricalcolati).
+// Guadagni reali delle bande del grafico (con la "curva fedele" sono ricalcolati).
 JNIEXPORT void JNICALL Java_com_marco_mleq_audio_NativeDsp_nGraphicApplied(JNIEnv* env, jobject, jlong h, jdoubleArray out) {
-    if (env->GetArrayLength(out) < mleq::kGraphicBands) return;
-    env->SetDoubleArrayRegion(out, 0, mleq::kGraphicBands, E(h)->graphicApplied());
+    const jsize n = std::min<jsize>(env->GetArrayLength(out), mleq::kMaxBands);
+    env->SetDoubleArrayRegion(out, 0, n, E(h)->graphicApplied());
 }
 
 JNIEXPORT jint JNICALL Java_com_marco_mleq_audio_NativeDsp_nProcess(JNIEnv* env, jobject, jlong h, jobject inBuf,

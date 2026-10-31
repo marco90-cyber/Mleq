@@ -35,13 +35,13 @@ inline int bytesPerSample(int enc) { return enc == kEncPcm16 ? 2 : enc == kEncPc
 
 /** Posizioni fisse nella pila dei filtri: la struttura non cambia mentre si regola. */
 enum Slot : int {
-    kSlotEq = 0,                       // 16 posti: grafico (15) o parametrico (16)
-    kSlotBass = 16, kSlotTreble = 17,
-    kSlotPultecBoost = 18, kSlotPultecDip = 19,
-    kSlotAir1 = 20, kSlotAir2 = 21,
-    kSlotSmileLo = 22, kSlotSmileHi = 23, kSlotPresence = 24,
-    kSlotLoudLo = 25, kSlotLoudHi = 26,
-    kSlots = 27
+    kSlotEq = 0,                       // 31 posti: bande dell'equalizzatore grafico
+    kSlotBass = 31, kSlotTreble = 32,
+    kSlotPultecBoost = 33, kSlotPultecDip = 34,
+    kSlotAir1 = 35, kSlotAir2 = 36,
+    kSlotSmileLo = 37, kSlotSmileHi = 38, kSlotPresence = 39,
+    kSlotLoudLo = 40, kSlotLoudHi = 41,
+    kSlots = 42
 };
 
 class Engine {
@@ -86,6 +86,7 @@ public:
 
     /** Guadagni realmente applicati alle bande del grafico ("curva fedele"). */
     const double* graphicApplied() const { return geqApplied_; }
+    int graphicBands() const { return p_.geqN; }
 
     void reset() {
         for (auto& s : state_) s.reset();
@@ -159,16 +160,13 @@ private:
         auto inRange = [&](double f) { return f < lim; };
 
         // equalizzatore
-        for (int i = 0; i < kGraphicBands; i++) geqApplied_[i] = p.geq[i];
-        if (p.eqMode == 1) {
+        const int nb = std::min(p.geqN, kMaxBands);
+        for (int i = 0; i < kMaxBands; i++) geqApplied_[i] = i < nb ? p.geq[i] : 0.0;
+        computeQ();
+        if (p.eqOn) {
             if (p.geqFaithful) fitGraphic();
-            for (int i = 0; i < kGraphicBands; i++)
-                if (inRange(kGraphicFreqs[i])) c[kSlotEq + i] = design::peak(fs, kGraphicFreqs[i], kGraphicQ, geqApplied_[i]);
-        } else if (p.eqMode == 2) {
-            for (int i = 0; i < kParamBands; i++) {
-                const ParamBand& b = p.peq[i];
-                if (b.on && inRange(b.freq)) c[kSlotEq + i] = design::byType(b.type, fs, b.freq, b.gain, b.q);
-            }
+            for (int i = 0; i < nb; i++)
+                if (inRange(p.geqF[i])) c[kSlotEq + i] = design::peak(fs, p.geqF[i], geqQ_[i], geqApplied_[i]);
         }
         // toni
         if (inRange(p.bassFreq)) c[kSlotBass] = design::shelfQ(fs, p.bassFreq, p.bassDb, p.bassQ, true);
@@ -230,37 +228,59 @@ private:
         }
     }
 
+    /**
+     * Q di ogni banda dalla distanza dalle vicine (media in ottave): le campane si toccano a meta'
+     * strada, qualunque sia il numero di bande.
+     */
+    void computeQ() {
+        const int n = std::min(p_.geqN, kMaxBands);
+        for (int i = 0; i < n; i++) {
+            double oct;
+            if (n == 1) oct = 2.0;
+            else if (i == 0) oct = std::log2(p_.geqF[1] / p_.geqF[0]);
+            else if (i == n - 1) oct = std::log2(p_.geqF[n - 1] / p_.geqF[n - 2]);
+            else oct = 0.5 * std::log2(p_.geqF[i + 1] / p_.geqF[i - 1]);
+            oct = std::min(3.0, std::max(0.2, std::fabs(oct)));
+            const double r = std::pow(2.0, oct);
+            geqQ_[i] = std::sqrt(r) / (r - 1.0);
+        }
+    }
+
     /** Curva fedele: i guadagni delle bande sono ricalcolati perche' la curva TOTALE passi dai cursori. */
     void fitGraphic() {
         const double fs = sr_;
-        const int n = kGraphicBands;
-        double g[n], t[n];
-        bool act[n];
-        for (int i = 0; i < n; i++) { g[i] = t[i] = p_.geq[i]; act[i] = kGraphicFreqs[i] < fs * 0.45; }
-        auto total = [&](const double* gv, int i) {
-            double s = 0;
-            for (int j = 0; j < n; j++) if (act[j]) s += magnitudeDb(design::peak(fs, kGraphicFreqs[j], kGraphicQ, gv[j]), fs, kGraphicFreqs[i]);
-            return s;
-        };
-        for (int it = 0; it < 10; it++) {
-            double r[n], worst = 0;
-            for (int i = 0; i < n; i++) { r[i] = act[i] ? t[i] - total(g, i) : 0; worst = std::max(worst, std::fabs(r[i])); }
+        const int n = std::min(p_.geqN, kMaxBands);
+        if (n < 2) return;
+        double g[kMaxBands], t[kMaxBands];
+        bool act[kMaxBands];
+        for (int i = 0; i < n; i++) { g[i] = t[i] = p_.geq[i]; act[i] = p_.geqF[i] < fs * 0.45; }
+        static thread_local double J[kMaxBands][kMaxBands], A[kMaxBands][kMaxBands + 1], M[kMaxBands][kMaxBands];
+        for (int it = 0; it < 12; it++) {
+            // risposta attuale: un progetto per banda, poi i moduli alle frequenze dei centri
+            for (int j = 0; j < n; j++) {
+                const Coef cj = act[j] ? design::peak(fs, p_.geqF[j], geqQ_[j], g[j]) : Coef{};
+                for (int i = 0; i < n; i++) M[i][j] = act[j] ? magnitudeDb(cj, fs, p_.geqF[i]) : 0.0;
+            }
+            double r[kMaxBands], worst = 0;
+            for (int i = 0; i < n; i++) {
+                double tot = 0; for (int j = 0; j < n; j++) tot += M[i][j];
+                r[i] = act[i] ? t[i] - tot : 0;
+                worst = std::max(worst, std::fabs(r[i]));
+            }
             if (worst < 0.01) break;
-            double J[n][n];
+            // jacobiano con la forma classica (veloce): serve solo la direzione del passo
             for (int j = 0; j < n; j++) {
                 for (int i = 0; i < n; i++) J[i][j] = 0;
                 if (!act[j]) continue;
-                const Coef cp = design::peak(fs, kGraphicFreqs[j], kGraphicQ, g[j] + 0.25);
-                const Coef cm = design::peak(fs, kGraphicFreqs[j], kGraphicQ, g[j] - 0.25);
-                for (int i = 0; i < n; i++) if (act[i]) J[i][j] = (magnitudeDb(cp, fs, kGraphicFreqs[i]) - magnitudeDb(cm, fs, kGraphicFreqs[i])) / 0.5;
+                const Coef cp = design::rbjPeak(fs, design::clampF(fs, p_.geqF[j]), geqQ_[j], g[j] + 0.25);
+                const Coef cm = design::rbjPeak(fs, design::clampF(fs, p_.geqF[j]), geqQ_[j], g[j] - 0.25);
+                for (int i = 0; i < n; i++) if (act[i]) J[i][j] = (magnitudeDb(cp, fs, p_.geqF[i]) - magnitudeDb(cm, fs, p_.geqF[i])) / 0.5;
             }
-            // (J'J + lambda I) d = J' r, eliminazione di Gauss
-            double A[n][n + 1];
             for (int a = 0; a < n; a++) {
-                for (int b = 0; b < n; b++) { double s = 0; for (int i = 0; i < n; i++) s += J[i][a] * J[i][b]; A[a][b] = s; }
+                for (int b = 0; b < n; b++) { double s2 = 0; for (int i = 0; i < n; i++) s2 += J[i][a] * J[i][b]; A[a][b] = s2; }
                 A[a][a] += 1e-3;
-                double s = 0; for (int i = 0; i < n; i++) s += J[i][a] * r[i];
-                A[a][n] = s;
+                double s2 = 0; for (int i = 0; i < n; i++) s2 += J[i][a] * r[i];
+                A[a][n] = s2;
             }
             bool ok = true;
             for (int col = 0; col < n && ok; col++) {
@@ -274,8 +294,8 @@ private:
                 }
             }
             if (!ok) break;
-            double d[n];
-            for (int rr = n - 1; rr >= 0; rr--) { double s = A[rr][n]; for (int cc = rr + 1; cc < n; cc++) s -= A[rr][cc] * d[cc]; d[rr] = s / A[rr][rr]; }
+            double d[kMaxBands];
+            for (int rr = n - 1; rr >= 0; rr--) { double s2 = A[rr][n]; for (int cc = rr + 1; cc < n; cc++) s2 -= A[rr][cc] * d[cc]; d[rr] = s2 / A[rr][rr]; }
             for (int j = 0; j < n; j++) if (act[j]) g[j] = std::min(15.0, std::max(-15.0, g[j] + std::min(6.0, std::max(-6.0, d[j]))));
         }
         for (int i = 0; i < n; i++) geqApplied_[i] = g[i];
@@ -423,7 +443,6 @@ private:
         return static_cast<float>(rng_ >> 8) * (1.0f / 16777216.0f);
     }
 
-    static constexpr double kGraphicQ = 2.15;  // 2/3 d'ottava: le campane vicine si toccano a meta' strada
 
     Params p_;
     int sr_ = 48000, ch_ = 2;
@@ -432,7 +451,8 @@ private:
     std::vector<BiquadState> state_;
     int rampLeft_ = 0;
     double inTarget_ = 1, inCur_ = 1, inDb_ = 0, headroomDb_ = 0;
-    double geqApplied_[kGraphicBands] = {};
+    double geqApplied_[kMaxBands] = {};
+    double geqQ_[kMaxBands] = {};
     std::vector<float> scratch_, rsOut_;
     std::vector<double> work_;
     BassDrive drive_;

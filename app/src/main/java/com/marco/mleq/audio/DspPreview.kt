@@ -11,6 +11,7 @@ class DspPreview {
     /** Frequenze del grafico: 160 punti da 20 Hz a 20 kHz. */
     val freqs = DoubleArray(160) { i -> 20.0 * Math.pow(1000.0, i / 159.0) }
 
+    /** [graphicApplied]: guadagno reale di ogni banda (con la curva fedele è ricalcolato). */
     class Result(val response: DoubleArray, val graphicApplied: DoubleArray)
 
     @Synchronized

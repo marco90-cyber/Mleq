@@ -117,15 +117,23 @@ class Settings(context: Context) {
     val userPresets: List<UserPreset>
         get() = try {
             val a = JSONArray(presetsRaw)
-            List(a.length()) { i ->
+            (0 until a.length()).mapNotNull { i ->
                 val o = a.getJSONObject(i)
-                val part = o.optJSONObject("part")?.let { EqPart.fromJson(it) }
-                    ?: DspSettings.fromJson(o.optString("cfg", "")).eqPart()  // preset della versione precedente
-                UserPreset(o.getString("name"), part)
+                val p = o.optJSONObject("part")
+                val part = p?.let { EqPart.fromJson(it) }
+                    ?: p?.let { old -> legacyPart(old) }  // preset della versione 2 (15 bande)
+                    ?: o.optString("cfg", "").takeIf { it.isNotEmpty() }?.let { DspSettings.fromJson(it).eqPart() }  // versione 1
+                part?.let { UserPreset(o.getString("name"), it) }
             }
         } catch (_: Exception) {
             emptyList()
         }
+
+    private fun legacyPart(o: JSONObject): EqPart? {
+        val ga = o.optJSONArray("graphic") ?: return null
+        val f = DspSettings.freqsFor(15)
+        return EqPart(f, List(15) { ga.optDouble(it, 0.0).toFloat() }, o.optDouble("pre", 0.0).toFloat())
+    }
 
     /** Salva (o sostituisce, se il nome esiste già) un preset. */
     fun saveUserPreset(name: String, part: EqPart) {

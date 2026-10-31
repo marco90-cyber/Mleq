@@ -75,15 +75,21 @@ static double rmsOf(const std::vector<int16_t>& v, size_t skip) {
     return n ? std::sqrt(s / n) : 0;
 }
 
-static std::string peqBand(int i, int on, int type, double f, double g, double q) {
-    char b[96]; std::snprintf(b, sizeof b, "peq.%d=%d,%d,%g,%g,%g;", i, on, type, f, g, q); return b;
+// equalizzatore grafico: frequenze e guadagni come li manda l'app
+static std::string geq(const std::vector<double>& f, const std::vector<double>& g, bool faithful = true) {
+    std::string s = "eq=1;geq.n=" + std::to_string(f.size()) + ";geq.faithful=" + (faithful ? "1" : "0") + ";geq.f=";
+    char b[32];
+    for (size_t i = 0; i < f.size(); i++) { std::snprintf(b, sizeof b, "%s%g", i ? "," : "", f[i]); s += b; }
+    s += ";geq.g=";
+    for (size_t i = 0; i < g.size(); i++) { std::snprintf(b, sizeof b, "%s%g", i ? "," : "", g[i]); s += b; }
+    return s + ";";
 }
 
-static std::string peqOnly(int type, double f, double g, double q) {
-    std::string s = ON + "eq=2;";
-    for (int i = 0; i < kParamBands; i++) s += peqBand(i, i == 0, type, f, g, q);
-    return s;
-}
+static const std::vector<double> F10 = {31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
+static const std::vector<double> F31 = {20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800,
+                                        1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000};
+
+static double designGainDb(const Coef& c, double fs, double f) { return magnitudeDb(c, fs, f); }
 
 // ---------------------------------------------------------------- test
 
@@ -111,43 +117,54 @@ static void testPcm24() {
 }
 
 static void testFilters() {
-    // campana: guadagno esatto al centro, anche vicino a Nyquist
+    const double fs = 48000;
     for (double f : {100.0, 1000.0, 15000.0}) {
-        const double g = gainDbAt(peqOnly(kPeak, f, 9, 2), f);
-        CHECK(std::fabs(g - 9) < 0.05, MSG("EQ param.: campana +9 dB a %.0f Hz -> %.3f dB", f, g));
+        const double g = designGainDb(design::peak(fs, f, 2, 9), fs, f);
+        CHECK(std::fabs(g - 9) < 0.01, MSG("campana +9 dB a %.0f Hz -> %.3f dB", f, g));
     }
-    double g = gainDbAt(peqOnly(kPeak, 1000, -12, 4), 1000);
-    CHECK(std::fabs(g + 12) < 0.05, MSG("EQ param.: campana -12 dB Q4 -> %.3f dB", g));
-    // shelf con Q
-    g = gainDbAt(peqOnly(kLowShelf, 200, 8, 0.707), 30);
+    double g = designGainDb(design::peak(fs, 1000, 4, -12), fs, 1000);
+    CHECK(std::fabs(g + 12) < 0.01, MSG("campana -12 dB Q4 -> %.3f dB", g));
+    g = designGainDb(design::shelfQ(fs, 200, 8, 0.707, true), fs, 30);
     CHECK(std::fabs(g - 8) < 0.3, MSG("shelf bassi +8 dB a 200 Hz: a 30 Hz %.2f dB", g));
-    g = gainDbAt(peqOnly(kHighShelf, 4000, -6, 0.707), 18000);
+    g = designGainDb(design::shelfQ(fs, 4000, -6, 0.707, false), fs, 18000);
     CHECK(std::fabs(g + 6) < 0.4, MSG("shelf alti -6 dB a 4 kHz: a 18 kHz %.2f dB", g));
-    // passa-basso / passa-alto: -3 dB al taglio con Q 0,707
-    g = gainDbAt(peqOnly(kLowPass, 2000, 0, 0.7071), 2000);
-    CHECK(std::fabs(g + 3.01) < 0.05, MSG("passa-basso 2 kHz Q 0,707: %.2f dB al taglio", g));
-    g = gainDbAt(peqOnly(kHighPass, 200, 0, 0.7071), 200);
-    CHECK(std::fabs(g + 3.01) < 0.05, MSG("passa-alto 200 Hz Q 0,707: %.2f dB al taglio", g));
-    g = gainDbAt(peqOnly(kHighPass, 200, 0, 0.7071), 50);
-    CHECK(g < -23.0, MSG("passa-alto 200 Hz: a 50 Hz %.1f dB (12 dB/ottava)", g));
-    g = gainDbAt(peqOnly(kBandPass, 1000, 0, 2), 1000);
-    CHECK(std::fabs(g) < 0.05, MSG("passa-banda: 0 dB al centro (%.3f)", g));
-    g = gainDbAt(peqOnly(kNotch, 1000, 0, 2), 1000);
-    CHECK(g < -40, MSG("notch: %.0f dB al centro", g));
-    bool flat = true;
-    for (double f : {50.0, 900.0, 1000.0, 1200.0, 12000.0}) flat &= std::fabs(gainDbAt(peqOnly(kAllPass, 1000, 0, 1), f)) < 0.02;
-    CHECK(flat, "passa-tutto: modulo piatto a ogni frequenza");
+    g = designGainDb(design::lowPass(fs, 2000, 0.7071), fs, 2000);
+    CHECK(std::fabs(g + 3.01) < 0.05, MSG("passa-basso (crossover) -3 dB al taglio: %.2f dB", g));
+    // nel motore: una banda del grafico misurata con un seno
+    std::vector<double> gains(10, 0.0); gains[5] = 6;
+    g = gainDbAt(ON + geq(F10, gains, false), 1000);
+    CHECK(std::fabs(g - 6) < 0.05, MSG("motore: banda 1 kHz a +6 dB misurata %.3f dB", g));
 }
 
 static void testGraphic() {
-    std::string base = ON + "eq=1;";
-    for (int i = 0; i < kGraphicBands; i++) base += "geq." + std::to_string(i) + "=6;";
-    double over = 0;
-    for (int i = 0; i < kGraphicBands; i++) over = std::max(over, gainDbAt(base, kGraphicFreqs[i]));
-    CHECK(over > 7.0, MSG("EQ grafico senza compensazione: bande vicine si sommano (%.1f dB con cursori a +6)", over));
+    const std::vector<std::vector<double>> sets = {
+        {100, 1000, 10000},
+        {60, 230, 910, 3600, 14000},
+        {63, 160, 400, 1000, 2500, 6300, 16000},
+        F10,
+        {25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000},
+        F31,
+    };
+    for (const auto& f : sets) {
+        std::vector<double> six(f.size(), 6.0);
+        double over = 0;
+        for (double x : f) if (x < 20000) over = std::max(over, gainDbAt(ON + geq(f, six, false), x));
+        double worst = 0;
+        for (size_t i = 0; i < f.size(); i++) if (f[i] < 20000) worst = std::max(worst, std::fabs(gainDbAt(ON + geq(f, six, true), f[i]) - 6.0));
+        CHECK(worst < 0.15, MSG("EQ grafico %zu bande: senza compensazione fino a %.1f dB; con curva fedele tutte a +6 entro %.2f dB", f.size(), over, worst));
+    }
+    // curva a zig-zag su 31 bande (la piu' difficile)
+    std::vector<double> zz(31);
+    for (int i = 0; i < 31; i++) zz[i] = (i % 2) ? 4.0 : -2.0;
     double worst = 0;
-    for (int i = 1; i < kGraphicBands - 1; i++) worst = std::max(worst, std::fabs(gainDbAt(base + "geq.faithful=1;", kGraphicFreqs[i]) - 6.0));
-    CHECK(worst < 0.15, MSG("EQ grafico, curva fedele: tutte le bande a +6 entro %.2f dB", worst));
+    for (int i = 1; i < 30; i++) worst = std::max(worst, std::fabs(gainDbAt(ON + geq(F31, zz, true), F31[i]) - zz[i]));
+    CHECK(worst < 1.0, MSG("EQ grafico 31 bande a zig-zag (+4/-2): curva fedele entro %.2f dB", worst));
+    // tempo di calcolo della curva fedele a 31 bande (si ricalcola a ogni ritocco)
+    const auto t0 = std::chrono::steady_clock::now();
+    Engine e; e.configure(48000, 2);
+    for (int k = 0; k < 20; k++) { zz[5] = k * 0.5; e.setParams((ON + geq(F31, zz, true)).c_str()); }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20;
+    CHECK(ms < 15, MSG("curva fedele a 31 bande: %.1f ms per ricalcolo", ms));
 }
 
 static void testTone() {
@@ -167,10 +184,11 @@ static void testTone() {
 }
 
 static void testRamp() {
-    Engine e; e.configure(48000, 1); e.setParams((ON + "eq=2;" + peqBand(0, 1, kPeak, 1000, 0, 1)).c_str());
+    std::vector<double> z(10, 0.0), cut(10, 0.0); cut[5] = -12;
+    Engine e; e.configure(48000, 1); e.setParams((ON + geq(F10, z, false)).c_str());
     auto x = sine(48000, 1, 1000, 0.3, 48000);
     runE(e, x, 1);
-    e.setParams((ON + "eq=2;" + peqBand(0, 1, kPeak, 1000, -12, 1) + "pre=-6").c_str());
+    e.setParams((ON + geq(F10, cut, false) + "pre=-6").c_str());
     auto y = sine(48000, 1, 1000, 0.3, 4800);
     runE(e, y, 1);
     double step = 0; for (size_t i = 1; i < y.size(); i++) step = std::max(step, (double)std::fabs(y[i] - y[i - 1]));
@@ -325,15 +343,14 @@ static void testStability() {
     for (int it = 0; it < 120 && ok; it++) {
         char b[2048];
         std::snprintf(b, sizeof b,
-            "master=1;lim=1;headroom=%d;pre=%g;eq=%d;bass=%g;bass.f=%g;bass.q=%g;treble=%g;treble.f=%g;treble.q=%g;"
+            "master=1;lim=1;headroom=%d;pre=%g;eqx=%d;bass=%g;bass.f=%g;bass.q=%g;treble=%g;treble.f=%g;treble.q=%g;"
             "abass=1;abass.drive=%g;abass.warmth=%g;air=1;air.amount=%g;"
             "surround=%d;stereo=1;balance=%g;expand=%g;crossfeed=%g;dbfb=%d;loud=1;volume=%g;",
             int(u(rng) * 2), u(rng) * 24 - 12, int(u(rng) * 3), u(rng) * 30 - 15, 20 + u(rng) * 900, 0.1 + u(rng) * 1.9,
             u(rng) * 30 - 15, 1000 + u(rng) * 19000, 0.1 + u(rng) * 1.9, u(rng), u(rng), u(rng),
             int(u(rng) * 4), u(rng) * 2 - 1, u(rng), u(rng), int(u(rng) * 3), u(rng));
         std::string s = b;
-        for (int i = 0; i < kParamBands; i++) s += peqBand(i, u(rng) > 0.3, int(u(rng) * 8), 20 + u(rng) * 19980, u(rng) * 30 - 15, 0.1 + u(rng) * 17.9);
-        for (int i = 0; i < kGraphicBands; i++) s += "geq." + std::to_string(i) + "=" + std::to_string(u(rng) * 30 - 15) + ";";
+        { std::vector<double> gg(31); for (auto& v : gg) v = u(rng) * 30 - 15; s += geq(F31, gg, u(rng) > 0.5); }
         const int sr = it % 3 == 0 ? 44100 : it % 3 == 1 ? 48000 : 192000;
         Engine e; e.configure(sr, 2); e.setParams(s.c_str());
         std::normal_distribution<double> nd(0, 0.4);
@@ -382,8 +399,8 @@ static void testResample() {
 static void benchmark() {
     const int sr = 48000, secs = 20;
     Engine e; e.configure(sr, 2);
-    std::string s = "master=1;lim=1;eq=2;bass=6;treble=4;abass=1;air=1;surround=1;stereo=1;crossfeed=0.5;dbfb=1;loud=1;volume=0.5;";
-    for (int i = 0; i < kParamBands; i++) s += peqBand(i, 1, kPeak, 30 * std::pow(1.5, i), 3, 1);
+    std::string s = "master=1;lim=1;bass=6;treble=4;abass=1;air=1;surround=1;stereo=1;crossfeed=0.5;dbfb=1;loud=1;volume=0.5;";
+    { std::vector<double> gg(31); for (int i = 0; i < 31; i++) gg[i] = (i % 3) - 1.0; s += geq(F31, gg, true); }
     e.setParams(s.c_str());
     std::mt19937 rng(9); std::normal_distribution<double> nd(0, 0.2);
     std::vector<float> x(static_cast<size_t>(sr) * secs * 2);

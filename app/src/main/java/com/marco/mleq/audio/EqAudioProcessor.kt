@@ -235,7 +235,8 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
     companion object {
         /** Nomi brevi dei moduli accesi. */
         fun activeModules(s: DspSettings): List<String> = buildList {
-            when (s.eqMode) { Modes.EQ_GRAPHIC -> add("EQ grafico"); Modes.EQ_PARAMETRIC -> add("EQ parametrico") }
+            if (s.eq) add("EQ ${s.bands} bande")
+            if (s.preampOn && s.preampDb != 0f) add("Preamp")
             if (s.tone && (s.bassDb > 0f || s.trebleDb > 0f)) add("Toni")
             if (s.analogBass) add("Analog Bass")
             if (s.air) add("Hi-Res Air")

@@ -15,67 +15,99 @@ class DspSettingsTest {
         assertFalse(d.master)
         assertEquals(90f, d.bassFreq, 0f); assertEquals(0.8f, d.bassQ, 0f)
         assertEquals(10000f, d.trebleFreq, 0f); assertEquals(0.6f, d.trebleQ, 0f)
-        assertTrue(d.limiter)
-        assertEquals(DspSettings.GRAPHIC_BANDS, d.graphic.size)
-        assertEquals(DspSettings.PARAM_BANDS, d.parametric.size)
+        assertTrue(d.limiter); assertTrue(d.autoHeadroom); assertFalse(d.preampOn)
+        assertEquals(10, d.bands); assertEquals(10, d.graphic.size)
+    }
+
+    @Test
+    fun everyBandCountHasItsFrequencies() {
+        for (n in DspSettings.BAND_OPTIONS) {
+            val f = DspSettings.freqsFor(n)
+            assertEquals(n, f.size)
+            assertTrue("$n bande crescenti", f.zipWithNext().all { (a, b) -> b > a })
+        }
+        assertEquals(6, DspSettings.BAND_OPTIONS.size)
     }
 
     @Test
     fun nativeTextCarriesEveryParameter() {
-        val s = DspSettings(master = true, bassDb = 6f, bassQ = 1.2f, stereo = true, surroundMode = 3)
-            .withGraphic(3, 4.5f)
-            .withBand(2, PeqBand(true, FilterType.Notch, 3000f, 0f, 8f))
+        val s = DspSettings(master = true, bassDb = 6f, bassQ = 1.2f, stereo = true, surroundMode = 3, preampOn = true, preampDb = -3f)
+            .withBands(5).withGain(2, 4.5f)
         val m = map(s.toNative(rgDb = -6.5, volume = 0.5))
-        assertEquals("1", m["master"])
+        assertEquals("1", m["master"]); assertEquals("1", m["eq"]); assertEquals("5", m["geq.n"])
+        assertEquals("60.0000,230.0000,910.0000,3600.0000,14000.0000", m["geq.f"])
+        assertEquals("4.5000", m["geq.g"]!!.split(',')[2])
+        assertEquals("-3.0000", m["pre"])
         assertEquals("6.0000", m["bass"]); assertEquals("1.2000", m["bass.q"])
         assertEquals("1", m["stereo"]); assertEquals("3", m["surround"])
-        assertEquals("4.5000", m["geq.3"])
-        assertEquals("1,6,3000.0000,0.0000,8.0000", m["peq.2"])
         assertEquals("-6.500", m["rg"]); assertEquals("0.5000", m["volume"])
-        // il punto decimale e' sempre '.', qualunque sia la lingua del telefono
-        assertFalse(s.toNative().contains(",0000;"))
+    }
+
+    @Test
+    fun offModulesSendNeutralValues() {
+        val s = DspSettings(master = true, tone = false, bassDb = 8f, stereo = false, surroundMode = 3, preampOn = false, preampDb = 6f)
+        val m = map(s.toNative())
+        assertEquals("0.0000", m["bass"]); assertEquals("0", m["surround"]); assertEquals("0", m["stereo"]); assertEquals("0.0000", m["pre"])
+    }
+
+    @Test
+    fun changingBandCountKeepsTheCurveShape() {
+        val s = DspSettings().withBands(31)
+        val bass = s.freqs.indices.map { i -> if (s.freqs[i] <= 100f) 6f else 0f }
+        val b31 = s.copy(graphic = bass)
+        val b10 = b31.withBands(10)
+        assertEquals(10, b10.graphic.size)
+        assertEquals(6f, b10.graphic[0], 1e-4f)      // 31 Hz
+        assertEquals(0f, b10.graphic[9], 1e-4f)      // 16 kHz
+        assertEquals(b31, b31.withBands(42))         // numero non previsto: nulla cambia
     }
 
     @Test
     fun jsonRoundTripKeepsEverything() {
         val s = DspSettings(
-            master = true, preampDb = -3f, eqMode = Modes.EQ_PARAMETRIC, faithful = false,
+            master = true, eq = false, faithful = false, preampOn = true, preampDb = -3f,
             bassDb = 4f, bassFreq = 120f, bassQ = 0.5f, trebleDb = 2f, trebleFreq = 8000f, trebleQ = 1.1f,
             tone = false, analogBass = true, analogDrive = 0.7f, analogWarmth = 0.2f, analogFreq = 30f,
-            air = true, stereo = true, surroundMode = 1, balance = -0.3f, expand = 0.4f, mono = false,
-            crossfeed = 0.6f, dbfbMode = 2, loudness = true,
+            air = true, stereo = true, surroundMode = 1, balance = -0.3f, expand = 0.4f,
+            crossfeed = 0.6f, dbfbMode = 2, loudness = true, autoHeadroom = false,
             limiter = false, limiterThresholdDb = -2f, replayGain = ReplayGain.ALBUM,
-        ).withGraphic(0, -5f).withBand(15, PeqBand(true, FilterType.HighPass, 40f, 0f, 0.7f))
+        ).withBands(15).withGain(0, -5f)
         assertEquals(s, DspSettings.fromJson(s.toJson().toString()))
     }
 
     @Test
     fun outOfRangeValuesAreClamped() {
-        val s = DspSettings.fromJson("""{"v":2,"bass":99,"bassQ":9,"limThr":5,"graphic":[50,-50],"parametric":[{"on":true,"type":42,"f":1,"g":99,"q":0}]}""")
+        val s = DspSettings.fromJson("""{"v":3,"bands":7,"bass":99,"bassQ":9,"limThr":5,"graphic":[50,-50]}""")
         assertEquals(DspSettings.TONE_MAX_DB, s.bassDb, 0f)
         assertEquals(2f, s.bassQ, 0f)
         assertEquals(0f, s.limiterThresholdDb, 0f)
-        assertEquals(DspSettings.GRAPHIC_GAIN, s.graphic[0], 0f)
-        assertEquals(-DspSettings.GRAPHIC_GAIN, s.graphic[1], 0f)
-        val b = s.parametric[0]
-        assertEquals(FilterType.Peak, b.type)
-        assertEquals(DspSettings.MIN_FREQ, b.freq, 0f); assertEquals(DspSettings.PEQ_GAIN, b.gain, 0f); assertEquals(DspSettings.MIN_Q, b.q, 0f)
+        assertEquals(7, s.graphic.size)
+        assertEquals(DspSettings.GAIN, s.graphic[0], 0f); assertEquals(-DspSettings.GAIN, s.graphic[1], 0f); assertEquals(0f, s.graphic[6], 0f)
+        assertEquals(10, DspSettings.fromJson("""{"v":3,"bands":12}""").bands)
     }
 
     @Test
-    fun oldSettingsAreMigrated() {
-        val old = """{"enabled":true,"bandCount":3,"freqs":[100,1000,8000],"gains":[3,-2,4],"qs":[0.7,1.4,2],"types":[0,2,1],
-            "toneV":3,"bass":50,"treble":20,"preamp":-4,"limiter":true,"balance":-40,"expand":30,"comp":true,"compRatio":5,"replayGain":1}"""
-        val s = DspSettings.fromJson(old)
-        assertTrue(s.master)
-        assertEquals(Modes.EQ_PARAMETRIC, s.eqMode)
-        assertEquals(FilterType.LowShelf, s.parametric[0].type); assertEquals(100f, s.parametric[0].freq, 0f); assertEquals(3f, s.parametric[0].gain, 0f)
-        assertEquals(FilterType.HighShelf, s.parametric[2].type)
-        assertFalse(s.parametric[3].on)
-        assertEquals(5f, s.bassDb, 1e-4f); assertEquals(2f, s.trebleDb, 1e-4f)
-        assertEquals(-4f, s.preampDb, 0f)
+    fun version2ParametricBecomesAGraphicCurve() {
+        val v2 = """{"v":2,"master":true,"eqMode":2,"pre":-2,"parametric":[{"on":true,"type":1,"f":100,"g":6,"q":0.7}],"balance":0.5}"""
+        val s = DspSettings.fromJson(v2)
+        assertTrue(s.eq); assertEquals(31, s.bands)
+        assertEquals(6f, s.graphic[0], 0.3f)          // 20 Hz: sotto lo shelf
+        assertEquals(0f, s.graphic[30], 0.1f)         // 20 kHz
+        assertTrue(s.preampOn); assertEquals(-2f, s.preampDb, 0f)
         assertTrue(s.stereo)
-        assertEquals(-0.4f, s.balance, 1e-6f); assertEquals(0.3f, s.expand, 1e-6f)
+        val g = DspSettings.fromJson("""{"v":2,"eqMode":1,"graphic":[1,2,3,4,5,6,7,8,9,10,11,12,12,12,12]}""")
+        assertEquals(15, g.bands); assertEquals(5f, g.graphic[4], 0f)
+    }
+
+    @Test
+    fun version1IsMigrated() {
+        val old = """{"enabled":true,"bandCount":2,"freqs":[1000,5000],"gains":[6,0],"qs":[1.41,1],"toneV":3,"bass":50,"preamp":-4,"balance":-40,"replayGain":1}"""
+        val s = DspSettings.fromJson(old)
+        assertTrue(s.master); assertTrue(s.eq); assertEquals(31, s.bands)
+        assertEquals(6f, s.graphic[DspSettings.freqsFor(31).indexOf(1000f)], 0.05f)
+        assertEquals(5f, s.bassDb, 1e-4f)
+        assertTrue(s.preampOn); assertEquals(-4f, s.preampDb, 0f)
+        assertTrue(s.stereo); assertEquals(-0.4f, s.balance, 1e-6f)
         assertEquals(ReplayGain.TRACK, s.replayGain)
     }
 
@@ -86,32 +118,15 @@ class DspSettingsTest {
     }
 
     @Test
-    fun eqPartRoundTrip() {
-        val p = DspSettings().withGraphic(5, 3f).copy(eqMode = Modes.EQ_GRAPHIC, preampDb = -2f).eqPart()
+    fun presetsAdaptToAnyBandCount() {
+        val bass = GraphicPresets.all.first { it.name == "Bassi" }.part
+        for (n in DspSettings.BAND_OPTIONS) {
+            val s = DspSettings().withBands(n).withEqPart(bass)
+            assertEquals(n, s.graphic.size)
+            assertTrue("$n bande: bassi rinforzati", s.graphic.first() > 4f)
+            assertEquals(0f, s.graphic.last(), 0.6f)
+        }
+        val p = DspSettings().withGain(3, 2f).eqPart()
         assertEquals(p, EqPart.fromJson(p.toJson()))
-        val applied = DspSettings().withEqPart(p)
-        assertTrue(applied.master)
-        assertEquals(3f, applied.graphic[5], 0f)
-    }
-
-    @Test
-    fun graphicPresetsHaveFifteenBands() {
-        for (p in GraphicPresets.all) assertEquals(p.name, DspSettings.GRAPHIC_BANDS, p.gains.size)
-    }
-
-    @Test
-    fun offModulesSendNeutralValues() {
-        val s = DspSettings(master = true, tone = false, bassDb = 8f, stereo = false, surroundMode = 3, balance = 1f)
-        val m = map(s.toNative())
-        assertEquals("0.0000", m["bass"])
-        assertEquals("0", m["surround"])
-        assertEquals("0", m["stereo"])
-    }
-
-    @Test
-    fun earlierV2SettingsTurnStereoOnWhenUsed() {
-        assertTrue(DspSettings.fromJson("""{"v":2,"balance":0.5}""").stereo)
-        assertFalse(DspSettings.fromJson("""{"v":2}""").stereo)
-        assertTrue(DspSettings.fromJson("""{"v":2}""").tone)
     }
 }
