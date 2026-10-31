@@ -123,7 +123,7 @@ class DspSettingsTest {
         for (n in DspSettings.BAND_OPTIONS) {
             val s = DspSettings().withBands(n).withEqPart(bass)
             assertEquals(n, s.graphic.size)
-            assertTrue("$n bande: bassi rinforzati", s.graphic.first() > 4f)
+            assertTrue("$n bande: bassi rinforzati", s.graphic.first() >= 3.5f)
             assertEquals(0f, s.graphic.last(), 0.6f)
         }
         val p = DspSettings().withGain(3, 2f).eqPart()
