@@ -6,22 +6,23 @@ Il DSP agisce sull'audio riprodotto dall'app (file scelti dal selettore di Andro
 
 ## Moduli
 
-Ogni modulo ha una scheda con interruttore e una spiegazione (ⓘ). I moduli accesi compaiono come schede complete; quelli spenti sono raggruppati in fondo in un'unica scheda compatta, da cui si riaccendono. In alto c'è la curva calcolata dal motore stesso. Nel menu ⋮ c'è la pagina "Informazioni e crediti".
+Ogni modulo ha una scheda con interruttore e una spiegazione (ⓘ); le schede restano sempre al loro posto e, da spente, si richiudono. In alto c'è la curva calcolata dal motore stesso. Nel menu ⋮ c'è la pagina "Informazioni e crediti".
 
 | Modulo | Cosa fa |
 |---|---|
-| **Equalizzatore grafico** | 15 bande ISO (25 Hz – 16 kHz). "Curva fedele": i guadagni sono ricalcolati perché la curva totale passi esattamente dai cursori |
-| **Equalizzatore parametrico** | 16 bande, 8 tipi di filtro (campana, shelf bassi/alti, passa-basso, passa-alto, passa-banda, notch, passa-tutto), Q 0,1–18, grafico con punti trascinabili |
+| **Equalizzatore grafico** | Direttamente nella pagina: 3, 5, 7, 10, 15 o 31 bande (frequenze standard, ISO per 10/15/31). "Curva fedele": i guadagni sono ricalcolati perché la curva totale passi esattamente dai cursori |
+| **Preamp** | Guadagno d'ingresso da -12 a +12 dB, con interruttore |
 | **Toni** | Bassi e alti come Poweramp: shelf con frequenza e Q (0,10–2). Predefiniti: bassi 90 Hz Q 0,80, alti 10 kHz Q 0,60 |
 | **Analog Bass** | Rinforzo + taglio due ottave sopra (stile Pultec) e saturazione dei sub-bassi (Drive) |
 | **Hi-Res Air** | Shelf a 6 e 12 kHz, fino a circa +4,5 dB |
 | **Surround+ e stereo** | "Sorriso" uguale nelle due orecchie, laterale allargato sopra 2,5 kHz (voci al centro); espansione, bilanciamento, crossfeed per cuffie, mono |
 | **DBFB** | Rinforzo dinamico dei colpi sotto i 260 Hz (Normale +4 dB, Alto +7 dB); i suoni costanti non cambiano |
 | **Loudness** | Bassi e acuti compensati in base al volume del telefono |
-| **Livello e limiter** | Preamp, headroom automatico (il motore abbassa l'ingresso di quanto si rinforza), limiter true-peak look-ahead |
+| **Headroom automatico** | Il motore abbassa l'ingresso di quanto si rinforza |
+| **Limiter** | True-peak, look-ahead 5 ms, senza distorsione sui bassi profondi |
 | **ReplayGain** | Brano/album dai tag (FLAC, Ogg, MP3, M4A, Opus); senza tag l'app misura la loudness (EBU R128) |
 
-Preset: di fabbrica, salvabili, import/export AutoEQ e Poweramp. Backup di tutte le impostazioni e dei preset su file.
+Preset: di fabbrica, salvabili, import/export AutoEQ e Poweramp (si adattano a qualsiasi numero di bande). Backup di tutte le impostazioni e dei preset su file.
 Strumenti: analizzatore (livelli, PPM, goniometro, RTA a 31 bande), schermata "Uscita audio" con i dati reali di Media3, DSP e Android, uscita adattiva al dispositivo collegato.
 
 ## Motore audio
@@ -42,8 +43,8 @@ L'audio passa dal mixer di Android: l'uscita **non è dichiarata bit-perfect**; 
 
 ## Test
 
-- **Nativi** (`app/src/test/cpp/dsp_selftest.cpp`): ogni modulo è misurato – guadagni dei filtri, curva fedele, toni rispetto alla curva analogica, rampa senza scatti, headroom, limiter (soglia, true-peak, bassi senza distorsione), Hi-Res Air, Pultec e Drive, DBFB, stereo/Surround (voce al centro), crossfeed, loudness, 120 combinazioni casuali di tutti i moduli, flush, ricampionamento, misuratore R128, prestazioni.
-- **Kotlin**: impostazioni (testo per il motore, JSON, limiti, conversione dalla versione precedente), preset AutoEQ/Poweramp, ReplayGain.
+- **Nativi** (`app/src/test/cpp/dsp_selftest.cpp`): ogni modulo è misurato – guadagni dei filtri, curva fedele con 3, 5, 7, 10, 15 e 31 bande (anche a zig-zag) e tempo di ricalcolo, toni rispetto alla curva analogica, rampa senza scatti, headroom, limiter (soglia, true-peak, bassi senza distorsione), Hi-Res Air, Pultec e Drive, DBFB, stereo/Surround (voce al centro), crossfeed, loudness, 120 combinazioni casuali di tutti i moduli, flush, ricampionamento, misuratore R128, prestazioni.
+- **Kotlin**: impostazioni (testo per il motore, JSON, limiti, cambio del numero di bande, conversione dalle versioni precedenti), preset AutoEQ/Poweramp, ReplayGain.
 
 Entrambi girano a ogni build su GitHub Actions; l'APK firmato è pubblicato nelle **Releases**.
 
