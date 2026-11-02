@@ -34,6 +34,7 @@ private class Credit(val name: String, val what: String, val license: String, va
 
 private val credits = listOf(
     Credit("Tryptify", "Idea dell'algoritmo del limiter look-ahead (massimo mobile, ritardo, rilascio), riscritto per MLEqualizer", "GPL-3.0", "https://github.com/tryptz/Tryptify"),
+    Credit("LastWave", "Catena Clarity, filtro anti-DC e saturazione morbida (da DspProcessor), riscritti in doppia precisione", "GPL-3.0", "https://github.com/Clash-Projects/LastWave-native"),
     Credit("libsoxr (SoX Resampler Library)", "Ricampionamento dell'uscita adattiva", "LGPL-2.1 o successiva", "https://sourceforge.net/projects/soxr/"),
     Credit("AndroidX Media3 / ExoPlayer", "Lettore, decoder e uscita audio", "Apache-2.0", "https://github.com/androidx/media"),
     Credit("Jetpack Compose e Material 3", "Interfaccia e colori dinamici", "Apache-2.0", "https://developer.android.com/jetpack/compose"),

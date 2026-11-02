@@ -13,6 +13,12 @@ Tryptify (https://github.com/tryptz/Tryptify) - GPL-3.0
   (app/src/main/cpp/dsp/snapins/limiter.h). Il codice e' stato riscritto: canali multipli, contatori
   a 64 bit, rilevatore true-peak, tenuta sui bassi, garanzia di soglia.
 
+LastWave (https://github.com/Clash-Projects/LastWave-native) - GPL-3.0
+  Da DspProcessor.cpp di LastWave vengono la catena "Studio Master Clarity" (frequenze, guadagni,
+  preset Riferimento/Altoparlante/Cuffie/DAC, exciter sopra i 6 kHz, bassi mono sotto i 130 Hz),
+  il filtro anti-DC a 10 Hz e la saturazione morbida a ginocchio (-1,5 / -0,5 dBFS). Riscritti in
+  app/src/main/cpp/dsp_modules.h e dsp_engine.h in doppia precisione.
+
 Audio EQ Cookbook, Robert Bristow-Johnson - formule dei filtri biquad (nessun codice incluso).
 
 Martin Vicanek, "Matched Second Order Digital Filters" (2016) - metodo dei filtri "matched"
