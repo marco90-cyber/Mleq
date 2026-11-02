@@ -135,8 +135,7 @@ fun MainScreen(env: AppEnv) {
                     item("Uscita audio") { env.overlay = Overlay.Output }
                     item("Salva backup su file") { exportBackup.launch("MLEqualizer-backup.json") }
                     item("Ripristina backup da file") { importBackup.launch(arrayOf("application/json", "text/*", "*/*")) }
-                    item(if (settings.dynamicColors) "Colori dinamici: attivi" else "Colori dinamici: spenti") { settings.dynamicColors = !settings.dynamicColors }
-                    item(if (settings.amoled) "Sfondo nero (AMOLED): sì" else "Sfondo nero (AMOLED): no") { settings.amoled = !settings.amoled }
+                    item("Impostazioni") { env.overlay = Overlay.Settings }
                     item("Log di debug") { env.overlay = Overlay.Log }
                     item("Informazioni e crediti") { env.overlay = Overlay.About }
                 }

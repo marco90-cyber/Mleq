@@ -85,12 +85,15 @@ object Ml {
 
 /** Tema dell'app: sempre scuro; colori dinamici su Android 12+ (se attivi), sfondo nero opzionale (AMOLED). */
 @Composable
-fun MlTheme(dynamic: Boolean, amoled: Boolean, content: @Composable () -> Unit) {
-    val ctx = LocalContext.current
-    val scheme = if (dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) dynamicDarkColorScheme(ctx) else Ml.fallbackScheme()
+fun MlTheme(@Suppress("UNUSED_PARAMETER") dynamic: Boolean, amoled: Boolean, content: @Composable () -> Unit) {
+    // colori e interruttori di MLTheme (sempre scuro), come in MLauncher
+    val ml = com.marco.mltheme.MLThemeSettings.get(LocalContext.current)
+    val scheme = com.marco.mltheme.mlColorScheme("dark", ml.accent)
     val palette = Ml.fromScheme(scheme, amoled)
     // la palette va impostata prima che i figli la leggano
     Ml.palette = palette
     SideEffect { Ml.palette = palette }
-    MaterialTheme(colorScheme = scheme, content = content)
+    androidx.compose.runtime.CompositionLocalProvider(com.marco.mltheme.LocalSwitchStyle provides ml.switchStyle) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }
