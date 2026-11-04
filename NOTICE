@@ -31,3 +31,9 @@ ITU-R BS.1770-4 / EBU R128 - definizione della misura di loudness (coefficienti 
 libsoxr (SoX Resampler Library) - Copyright (c) 2007-18 robs@users.sourceforge.net
 Licenza: GNU LGPL v2.1 o successiva (testo in app/src/main/cpp/soxr/LICENCE e COPYING.LGPL).
 Usata per il ricampionamento dell'uscita adattiva; sorgenti in app/src/main/cpp/soxr/.
+
+AutoEQ (https://github.com/jaakkopasanen/AutoEq) - MIT License, Copyright (c) 2018-2022 Jaakko Pasanen.
+Testo della licenza in app/src/main/assets/autoeq-LICENSE.txt. I profili parametrici delle cuffie sono
+inclusi in app/src/main/assets/autoeq.tsv.gz (formato compatto). Il profilo "OneOdio Pro 30" e'
+ricostruito con il codice di AutoEQ dal grafico di audio-sound@hatena (target Harman over-ear 2018):
+non e' una misura AutoEQ.

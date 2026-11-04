@@ -10,7 +10,8 @@ Ogni modulo ha una scheda con interruttore e una spiegazione (ⓘ); le schede re
 
 | Modulo | Cosa fa |
 |---|---|
-| **Equalizzatore grafico** | Direttamente nella pagina: 3, 5, 7, 10, 15 o 31 bande (frequenze standard, ISO per 10/15/31). "Curva fedele": i guadagni sono ricalcolati perché la curva totale passi esattamente dai cursori |
+| **Equalizzatore** | Tre modi, uno alla volta: **Parametrico** (fino a 16 filtri: campana, scaffali, passa-alto, passa-basso, passa-banda, notch, con anteprima della curva; importa ed esporta testo AutoEQ / Equalizer APO e JSON), **AutoEQ** (oltre 8800 profili di cuffie inclusi nell'app, elenco aggiornabile da GitHub, cuffie salvate da te) e **Grafico** |
+| **Grafico** | Direttamente nella pagina: 3, 5, 7, 10, 15 o 31 bande (frequenze standard, ISO per 10/15/31). "Curva fedele": i guadagni sono ricalcolati perché la curva totale passi esattamente dai cursori |
 | **Preamp** | Guadagno d'ingresso da -12 a +12 dB, con interruttore |
 | **Toni** | Bassi e alti come Poweramp: shelf con frequenza e Q (0,10–2). Predefiniti: bassi 90 Hz Q 0,80, alti 10 kHz Q 0,60 |
 | **Analog Bass** | Rinforzo + taglio due ottave sopra (stile Pultec) e saturazione dei sub-bassi (Drive) |
