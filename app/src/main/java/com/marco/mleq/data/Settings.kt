@@ -84,6 +84,9 @@ class Settings(context: Context) {
     var adaptiveOutput by BoolPref(sp, "adaptive_output", true)
     var volume by FloatPref(sp, "volume", 1f)
 
+    /** Curva fissata in alto: scorrendo diventa una striscia compatta che resta visibile. */
+    var curvePinned by BoolPref(sp, "curve_pinned", true)
+
     // Analizzatore
     /** Sensibilità dell'analizzatore (offset di visualizzazione in dB, -24..+24) */
     var analyzerSens by IntPref(sp, "analyzer_sens", 0)

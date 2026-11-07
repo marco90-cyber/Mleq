@@ -1,6 +1,12 @@
 package com.marco.mleq.ui
 
 import android.net.Uri
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -37,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PushPin as PushPinOutlined
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -175,12 +182,30 @@ fun MainScreen(env: AppEnv) {
         }
         Box(Modifier.padding(horizontal = 12.dp)) { PlayerBar(env) }
         Spacer(Modifier.height(8.dp))
+        // curva fissata: resta sopra l'elenco; scorrendo si riduce a una striscia, toccandola torna grande
+        val listState = rememberLazyListState()
+        val pinned = settings.curvePinned
+        var forceBig by remember { mutableStateOf(false) }
+        val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24 } }
+        LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) forceBig = false }
+        if (pinned) {
+            Box(Modifier.padding(horizontal = 12.dp)) {
+                CurveCard(
+                    env, s, compact = scrolled && !forceBig, pinned = true,
+                    onPin = { settings.curvePinned = false }, onExpand = { forceBig = true },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
+            state = listState,
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(key = "curve") { CurveCard(env, s) }
+            if (!pinned) item(key = "curve") {
+                CurveCard(env, s, compact = false, pinned = false, onPin = { settings.curvePinned = true; forceBig = false }, onExpand = {})
+            }
             // ogni modulo resta sempre al suo posto: spento, la scheda si richiude
             item(key = "eq") {
                 EqCard(
@@ -693,22 +718,43 @@ private fun mod(key: String, s: DspSettings): ModInfo = when (key) {
 // ------------------------------------------------------------------ curva e toni
 
 @Composable
-private fun CurveCard(env: AppEnv, s: DspSettings) {
+private fun CurveCard(env: AppEnv, s: DspSettings, compact: Boolean, pinned: Boolean, onPin: () -> Unit, onExpand: () -> Unit) {
     val res = remember(s) { env.preview.compute(s) }
     val info = env.engine.eqProcessor.info
+    val curveH by animateDpAsState(if (compact) 44.dp else 150.dp, label = "altezza curva")
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ml.panel).padding(16.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 18.dp else 24.dp)).background(Ml.panel)
+            .then(if (compact) Modifier.clickable { env.feedback.tapScreen(); onExpand() } else Modifier)
+            .padding(horizontal = 16.dp, vertical = if (compact) 6.dp else 16.dp)
     ) {
-        Text("Curva", color = Ml.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            if (s.master) "Risposta di EQ, toni e moduli, calcolata dal motore" else "DSP spento: la curva è un'anteprima",
-            color = Ml.textDim, fontSize = 12.sp
-        )
-        Spacer(Modifier.height(8.dp))
-        ResponseCurve(env.preview.freqs, res.response, Modifier.fillMaxWidth().height(150.dp))
-        FreqAxis()
-        Spacer(Modifier.height(6.dp))
-        Text(statusLine(info), color = Ml.textFaint, fontSize = 11.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Curva", color = Ml.text, fontSize = if (compact) 13.sp else 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    when {
+                        compact -> "Tocca per ingrandire"
+                        s.master -> "Risposta di EQ, toni e moduli, calcolata dal motore"
+                        else -> "DSP spento: la curva è un'anteprima"
+                    },
+                    color = Ml.textDim, fontSize = if (compact) 10.sp else 12.sp
+                )
+            }
+            IconButton(onClick = { env.feedback.tapScreen(); onPin() }, modifier = Modifier.size(if (compact) 32.dp else 40.dp)) {
+                Icon(
+                    if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPinOutlined,
+                    contentDescription = if (pinned) "Sblocca la curva (scorre con l'elenco)" else "Fissa la curva in alto",
+                    tint = if (pinned) Ml.primary else Ml.textDim,
+                    modifier = Modifier.size(if (compact) 18.dp else 22.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(if (compact) 2.dp else 8.dp))
+        ResponseCurve(env.preview.freqs, res.response, Modifier.fillMaxWidth().height(curveH))
+        if (!compact) {
+            FreqAxis()
+            Spacer(Modifier.height(6.dp))
+            Text(statusLine(info), color = Ml.textFaint, fontSize = 11.sp)
+        }
     }
 }
 
