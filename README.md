@@ -21,6 +21,8 @@ Ogni modulo ha una scheda con interruttore e una spiegazione (ⓘ); le schede re
 | **DBFB** | Rinforzo dinamico dei colpi sotto i 260 Hz (Normale +4 dB, Alto +7 dB); i suoni costanti non cambiano |
 | **Loudness** | Bassi e acuti compensati in base al volume del telefono |
 | **Headroom automatico** | Il motore abbassa l'ingresso di quanto si rinforza |
+| **Volume digitale (DVC)** | Il volume dell'app è applicato nel DSP (idea del Direct Volume Control di Poweramp, codice proprio): l'attenuazione del volume fa da margine ai rinforzi, quindi l'headroom toglie solo la parte che il volume non copre. Con l'app aperta i tasti del volume regolano il DVC |
+| **Dissolvenze anti-click** | Curva a S su play (0,22 s), pausa (0,14 s), salti e cambio brano a mano; valgono anche da notifica, cuffie e Bluetooth. Il passaggio automatico tra i brani resta gapless |
 | **Filtro anti-DC** | Un polo a 10 Hz all'ingresso del DSP (da LastWave), acceso di serie |
 | **Saturazione morbida** | Prima del limiter: lineare fino a -1,5 dBFS, poi tanh che non supera mai -0,5 dBFS (da LastWave) |
 | **Limiter** | True-peak, look-ahead 5 ms, senza distorsione sui bassi profondi |
@@ -36,7 +38,7 @@ Tutto il DSP è in C++17 (`app/src/main/cpp`), chiamato via JNI da un processore
 - `dsp_biquad.h` – progetto dei filtri (Audio EQ Cookbook; per campane e shelf anche una variante "matched", scelta quando è più vicina alla curva analogica, specie vicino a Nyquist)
 - `dsp_modules.h` – moduli non lineari e dinamici (saturazione dei sub-bassi, divisione in bande Linkwitz-Riley, bassi dinamici, stereo, limiter true-peak)
 - `dsp_params.h` – parametri passati come testo `chiave=valore` (nessun rischio di "sfasare" un array di numeri)
-- `dsp_engine.h` – catena: anti-DC → ingresso (preamp + ReplayGain − headroom) → pila di filtri con rampa di 30 ms → Analog Bass Drive → DBFB → Clarity (exciter, bassi mono) → stereo → saturazione morbida → limiter → ricampionatore libsoxr → dither TPDF
+- `dsp_engine.h` – catena: anti-DC → ingresso (preamp + ReplayGain + volume DVC − headroom non coperto dal volume) → pila di filtri con rampa di 30 ms → Analog Bass Drive → DBFB → Clarity (exciter, bassi mono) → stereo → saturazione morbida → limiter → ricampionatore libsoxr → dither TPDF
 - `mleq_loudness.h` – misuratore ITU-R BS.1770-4 per il ReplayGain
 
 Calcoli in doppia precisione. Con il DSP spento l'audio passa intatto (PCM16 bit-exact). Con tutti i moduli accesi il motore elabora circa 60 volte il tempo reale su un singolo core del computer di test (stereo, 48 kHz).
@@ -47,7 +49,7 @@ L'audio passa dal mixer di Android: l'uscita **non è dichiarata bit-perfect**; 
 
 ## Test
 
-- **Nativi** (`app/src/test/cpp/dsp_selftest.cpp`): ogni modulo è misurato – guadagni dei filtri, curva fedele con 3, 5, 7, 10, 15 e 31 bande (anche a zig-zag) e tempo di ricalcolo, toni rispetto alla curva analogica, rampa senza scatti, headroom, limiter (soglia, true-peak, bassi senza distorsione), Hi-Res Air, Pultec e Drive, DBFB, stereo/Surround (voce al centro), crossfeed, loudness, anti-DC, Clarity, saturazione morbida, 120 combinazioni casuali di tutti i moduli, flush, ricampionamento, misuratore R128, prestazioni.
+- **Nativi** (`app/src/test/cpp/dsp_selftest.cpp`): ogni modulo è misurato – guadagni dei filtri, curva fedele con 3, 5, 7, 10, 15 e 31 bande (anche a zig-zag) e tempo di ricalcolo, toni rispetto alla curva analogica, rampa senza scatti, headroom, volume digitale (DVC), limiter (soglia, true-peak, bassi senza distorsione), Hi-Res Air, Pultec e Drive, DBFB, stereo/Surround (voce al centro), crossfeed, loudness, anti-DC, Clarity, saturazione morbida, 120 combinazioni casuali di tutti i moduli, flush, ricampionamento, misuratore R128, prestazioni.
 - **Kotlin**: impostazioni (testo per il motore, JSON, limiti, cambio del numero di bande, conversione dalle versioni precedenti), preset AutoEQ/Poweramp, ReplayGain.
 
 Entrambi girano a ogni build su GitHub Actions; l'APK firmato è pubblicato nelle **Releases**.
@@ -56,7 +58,7 @@ Build locale: `gradle :app:assembleRelease` (Gradle 8.9, JDK 17, Android SDK 35,
 
 ## Crediti
 
-Si veda `NOTICE` e la pagina "Informazioni e crediti" nell'app. Alcune funzioni sono ispirate a Poweramp (toni), JadOO DSP (moduli) e Mornye (grafica): nessun codice di queste app è stato copiato.
+Si veda `NOTICE` e la pagina "Informazioni e crediti" nell'app. Alcune funzioni sono ispirate a Poweramp (toni, volume digitale, dissolvenze), JadOO DSP (moduli) e Mornye (grafica): nessun codice di queste app è stato copiato.
 
 ## Licenza
 

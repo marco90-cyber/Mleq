@@ -44,6 +44,9 @@ class AudioEngine(
 
     val player: ExoPlayer
 
+    /** Player con le dissolvenze: lo usano i comandi dell'app e la sessione multimediale. */
+    val controls: FadingPlayer
+
     var currentTrack by mutableStateOf<Track?>(null)
         private set
     var isPlaying by mutableStateOf(false)
@@ -102,7 +105,8 @@ class AudioEngine(
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.repeatMode = Player.REPEAT_MODE_ALL
-        player.volume = settings.volume.coerceIn(0f, 1f)
+        controls = FadingPlayer(player, { settings.dsp.fades }) { settings.volume }
+        controls.refreshVolume()
 
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioTrackInitialized(
@@ -329,23 +333,37 @@ class AudioEngine(
 
     fun togglePlayPause() {
         if (player.mediaItemCount == 0) return
-        if (player.isPlaying) player.pause() else {
+        if (player.isPlaying && !controls.pausing) controls.pause() else {
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-            player.play()
+            controls.play()
         }
     }
 
     fun next() {
-        if (player.mediaItemCount > 0) player.seekToNext()
+        if (player.mediaItemCount > 0) controls.seekToNext()
     }
 
     fun previous() {
-        if (player.mediaItemCount > 0) player.seekToPrevious()
+        if (player.mediaItemCount > 0) controls.seekToPrevious()
     }
 
     fun seekToFraction(frac: Float) {
         val dur = player.duration
-        if (dur > 0) player.seekTo((dur * frac.coerceIn(0f, 1f)).toLong())
+        if (dur > 0) controls.seekTo((dur * frac.coerceIn(0f, 1f)).toLong())
+    }
+
+    // ------------------------------------------------------------------ volume digitale (DVC)
+
+    /** Passo dei tasti del volume con il DVC acceso (dB). */
+    private val dvcStepDb = 2f
+
+    /** Alza o abbassa il volume digitale; false se il DVC è spento (allora decide Android). */
+    fun stepDvc(up: Boolean): Boolean {
+        val s = settings.dsp
+        if (!s.master || !s.dvc) return false
+        val v = (s.dvcDb + if (up) dvcStepDb else -dvcStepDb).coerceIn(DspSettings.DVC_MIN_DB, 0f)
+        if (v != s.dvcDb) settings.updateDsp { it.copy(dvcDb = v) }
+        return true
     }
 }

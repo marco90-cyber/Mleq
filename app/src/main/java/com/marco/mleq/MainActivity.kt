@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -55,6 +56,15 @@ class MainActivity : ComponentActivity(), Actions {
         setContent { EqApp(env) }
         // alla ricreazione dell'Activity l'intent di apertura non va rieseguito (riavvierebbe il brano)
         if (savedInstanceState == null) handleIntent(intent)
+    }
+
+    /** Con il volume digitale (DVC) acceso i tasti del volume regolano il volume dell'app. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val up = keyCode == KeyEvent.KEYCODE_VOLUME_UP
+        if (up || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if ((application as MLEqApp).engine.stepDvc(up)) return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onNewIntent(intent: Intent) {

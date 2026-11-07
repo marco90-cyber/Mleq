@@ -204,6 +204,8 @@ fun MainScreen(env: AppEnv) {
             item(key = "loud") { LoudnessCard(env, s, mod("loud", s)) }
             item(key = "rg") { ReplayGainCard(env, s, mod("rg", s)) }
             item(key = "headroom") { SimpleCard(env, mod("headroom", s)) }
+            item(key = "dvc") { DvcCard(env, s, mod("dvc", s)) }
+            item(key = "fades") { SimpleCard(env, mod("fades", s)) }
             item(key = "dc") { SimpleCard(env, mod("dc", s)) }
             item(key = "soft") { SimpleCard(env, mod("soft", s)) }
             item(key = "lim") { LimiterCard(env, s, mod("lim", s)) }
@@ -511,6 +513,27 @@ private fun ReplayGainCard(env: AppEnv, s: DspSettings, m: ModInfo) {
 }
 
 @Composable
+private fun DvcCard(env: AppEnv, s: DspSettings, m: ModInfo) {
+    val st = env.settings
+    val info = env.engine.eqProcessor.info
+    val sub = when {
+        !m.on -> m.sub
+        !s.master -> "Accendi il DSP per usarlo"
+        info.headroomDb > 0.05f -> String.format(Locale.ITALY, "Volume %.0f dB · rinforzo oltre il volume: -%.1f dB", s.dvcDb, info.headroomDb)
+        else -> String.format(Locale.ITALY, "Volume %.0f dB · i rinforzi stanno nel margine del volume", s.dvcDb)
+    }
+    ModCard(env, m, sub) {
+        LabeledSlider("Volume", s.dvcDb, DspSettings.DVC_MIN_DB..0f, "${s.dvcDb.roundToInt()} dB") { v ->
+            st.updateDsp { it.copy(dvcDb = v.roundToInt().toFloat()) }
+        }
+        Text(
+            "Con l'app aperta i tasti del volume regolano questo volume (passi di 2 dB).",
+            color = Ml.textFaint, fontSize = 12.sp
+        )
+    }
+}
+
+@Composable
 private fun LimiterCard(env: AppEnv, s: DspSettings, m: ModInfo) {
     val st = env.settings
     val red by produceState(0f, s.limiter) {
@@ -633,6 +656,25 @@ private fun mod(key: String, s: DspSettings): ModInfo = when (key) {
             "I picchi suonano meno duri e il limiter lavora meno.",
         s.softSat,
     ) { d, on -> d.copy(softSat = on, master = d.master || on) }
+    "dvc" -> ModInfo(
+        key, "Volume digitale (DVC)", "Il volume nel DSP: i rinforzi non abbassano più il suono",
+        "Come il Direct Volume Control di Poweramp. Senza DVC l'headroom automatico abbassa l'ingresso di quanto " +
+            "rinforzi, e poi il volume di Android abbassa ancora: i due tagli si sommano. Con il DVC il volume è applicato " +
+            "dentro il motore (in doppia precisione, con una rampa senza scatti) e il suo abbassamento fa già da margine: " +
+            "finché il volume è sotto il rinforzo massimo, EQ e toni non costano nulla. Solo la parte di rinforzo che il " +
+            "volume non copre viene tolta.\n\nUso consigliato: volume del telefono alto (o al massimo con le cuffie " +
+            "cablate) e volume dell'app regolato qui. Con l'app aperta i tasti del volume regolano il DVC; con l'app " +
+            "chiusa regolano il volume di Android. Anche la loudness segue questo volume.",
+        s.dvc,
+    ) { d, on -> d.copy(dvc = on, master = d.master || on) }
+    "fades" -> ModInfo(
+        key, "Dissolvenze anti-click", "Play, pausa e salti senza scatti",
+        "Tagliare l'onda a metà fa un \"click\". Con le dissolvenze il volume sale in 0,22 s quando premi play, scende " +
+            "in 0,14 s prima della pausa e fa una dissolvenza brevissima su salti nel brano e cambio brano a mano " +
+            "(curva a S, senza scalini). Valgono anche dalla notifica, dalle cuffie e dal Bluetooth. Il passaggio " +
+            "automatico da un brano all'altro resta senza pause (gapless).",
+        s.fades,
+    ) { d, on -> d.copy(fades = on) }
     "headroom" -> ModInfo(
         key, "Headroom automatico", "Abbassa l'ingresso di quanto rinforzi",
         "Il motore calcola il rinforzo massimo di equalizzatore, toni e moduli e abbassa l'ingresso di altrettanto: " +
