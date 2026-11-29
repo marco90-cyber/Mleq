@@ -219,6 +219,7 @@ fun MainScreen(env: AppEnv) {
                     onMessage = { message = it },
                 )
             }
+            item(key = "autoeq") { AutoEqCard(env, s, mod("autoeq", s)) }
             item(key = "pre") { PreampCard(env, s, mod("pre", s)) }
             item(key = "tone") { ToneCard(env, s, mod("tone", s)) }
             item(key = "abass") { AnalogBassCard(env, s, mod("abass", s)) }
@@ -266,12 +267,36 @@ fun MainScreen(env: AppEnv) {
 
 /** Intestazione e interruttore comuni: la scheda resta al suo posto e, spenta, si richiude. */
 @Composable
-private fun ModCard(env: AppEnv, m: ModInfo, subtitle: String = m.sub, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+private fun ModCard(
+    env: AppEnv, m: ModInfo, subtitle: String = m.sub, onOpen: (() -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    // con AutoEQ acceso i moduli che cambiano il suono restano spenti e non si possono accendere
+    val locked = env.settings.dsp.autoEqOn && m.key in AUTOEQ_LOCKED
     ModuleCard(
-        m.title, subtitle, m.info, enabled = m.on,
+        m.title, if (locked) "Non disponibile con AutoEQ" else subtitle, m.info, enabled = m.on,
         onToggle = { on -> env.feedback.tapScreen(); env.settings.updateDsp { m.setOn(it, on) } },
+        locked = locked, onOpen = onOpen,
         content = content,
     )
+}
+
+/** Moduli spenti mentre AutoEQ è acceso (restano attivi volume digitale, dissolvenze, anti-DC, saturazione e limiter). */
+private val AUTOEQ_LOCKED = setOf("pre", "tone", "abass", "air", "clarity", "stereo", "dbfb", "loud", "rg", "headroom")
+
+@Composable
+private fun AutoEqCard(env: AppEnv, s: DspSettings, m: ModInfo) {
+    val named = s.autoEqName.isNotBlank()
+    ModCard(
+        env, m, if (named) "${s.autoEqName} · ${s.aeqBands.count { it.on }} filtri" else "Scegli la tua cuffia",
+        onOpen = { env.overlay = Overlay.AutoEq },
+    ) {
+        Text(
+            if (named) "Preamp ${fmtDb(s.aeqPre)}" else "Nessuna cuffia scelta: tocca il nome per aprire la pagina AutoEQ.",
+            color = Ml.textDim, fontSize = 12.sp,
+        )
+        Row(Modifier.padding(top = 4.dp)) { Pill("Apri AutoEQ", selected = false, accent = true) { env.overlay = Overlay.AutoEq } }
+    }
 }
 
 @Composable
@@ -283,23 +308,18 @@ private fun EqCard(
     onImportPeq: () -> Unit, onExportPeq: () -> Unit, onExportPoweramp: () -> Unit, onMessage: (String) -> Unit,
 ) {
     val st = env.settings
-    // ordine della tendina: Parametrico, AutoEQ, Grafico
-    val modes = listOf(DspSettings.EQ_PARAMETRIC, DspSettings.EQ_AUTOEQ, DspSettings.EQ_GRAPHIC)
-    val sub = when (s.eqMode) {
-        DspSettings.EQ_PARAMETRIC -> "Parametrico · ${s.peq.count { it.on }} filtri"
-        DspSettings.EQ_AUTOEQ -> "AutoEQ · ${s.autoEqName.ifBlank { "nessuna cuffia" }}"
-        else -> "Grafico · ${s.bands} bande · ${if (s.faithful) "curva fedele" else "bande indipendenti"}"
-    }
+    // due modi: Parametrico e Grafico (l'AutoEQ ha la sua scheda); un vecchio modo AutoEQ vale come Parametrico
+    val modes = listOf(DspSettings.EQ_PARAMETRIC, DspSettings.EQ_GRAPHIC)
+    val graphic = s.eqMode == DspSettings.EQ_GRAPHIC
+    val sub = if (!graphic) "Parametrico · ${s.peq.count { it.on }} filtri"
+        else "Grafico · ${s.bands} bande · ${if (s.faithful) "curva fedele" else "bande indipendenti"}"
     ModCard(env, m, sub) {
-        Choices(listOf("Parametrico", "AutoEQ", "Grafico"), modes.indexOf(s.eqMode).coerceAtLeast(0)) { i ->
+        Choices(listOf("Parametrico", "Grafico"), if (graphic) 1 else 0) { i ->
             env.feedback.tapScreen()
             st.updateDsp { it.copy(eqMode = modes[i]) }
         }
-        when (s.eqMode) {
-            DspSettings.EQ_PARAMETRIC -> ParametricContent(env, s, onImportPeq, onExportPeq, onExportPoweramp, onMessage)
-            DspSettings.EQ_AUTOEQ -> AutoEqContent(env, s, onMessage)
-            else -> GraphicContent(env, s, onSave, onImport, onExport)
-        }
+        if (!graphic) ParametricContent(env, s, onImportPeq, onExportPeq, onExportPoweramp, onMessage)
+        else GraphicContent(env, s, onSave, onImport, onExport)
     }
 }
 
@@ -584,12 +604,11 @@ internal class ModInfo(
 
 private fun mod(key: String, s: DspSettings): ModInfo = when (key) {
     "eq" -> ModInfo(
-        key, "Equalizzatore", "Parametrico, AutoEQ o grafico",
-        "Tre modi, uno alla volta.\n\nParametrico: fino a 16 filtri (campana, shelf, passa-alto, passa-basso, passa-banda, " +
+        key, "Equalizzatore", "Parametrico o grafico",
+        "Due modi, uno alla volta.\n\nParametrico: fino a 16 filtri (campana, shelf, passa-alto, passa-basso, passa-banda, " +
             "notch) con frequenza, guadagno e Q. Importa i file AutoEQ / Equalizer APO e i file JSON così come " +
-            "sono; esporta in testo AutoEQ o in JSON.\n\nAutoEQ: cerca la tua cuffia tra gli oltre 8800 " +
-            "profili di AutoEQ (inclusi nell'app; \"Aggiorna elenco\" scarica quelli nuovi da GitHub). Il profilo finisce " +
-            "nel Parametrico, dove puoi ritoccarlo e salvarlo come cuffia nuova.\n\nGrafico:" +
+            "sono; esporta in testo AutoEQ o in JSON. Il profilo di una cuffia si sceglie nella scheda AutoEQ e da " +
+            "lì si può portare qui per ritoccarlo.\n\nGrafico:" +
             " equalizzatore grafico: scegli quante bande vuoi (3, 5, 7, 10, 15 o 31) e trascina i cursori direttamente " +
             "qui. Le frequenze sono quelle standard (ISO per 10, 15 e 31 bande); la larghezza di ogni banda è calcolata " +
             "dalla distanza dalle vicine.\n\nCurva fedele: le campane vicine si sommano (con tutti i cursori a +6 dB " +
@@ -597,7 +616,16 @@ private fun mod(key: String, s: DspSettings): ModInfo = when (key) {
             "cursori. Sotto ogni cursore, in piccolo, il guadagno reale.\n\nPreset: di fabbrica, salvati da te, " +
             "importati da AutoEQ o da file JSON; si adattano a qualsiasi numero di bande. Tieni premuto un tuo preset per eliminarlo.",
         s.eq,
-    ) { d, on -> d.copy(eq = on, master = d.master || on) }
+    ) { d, on -> d.copy(eq = on, master = d.master || on, autoEqOn = if (on) false else d.autoEqOn) }
+    "autoeq" -> ModInfo(
+        key, "AutoEQ", "Correzione per la tua cuffia da una misura",
+        "Sceglie la tua cuffia tra gli oltre 8800 profili di AutoEQ e ne corregge la risposta in frequenza verso un " +
+            "target (Harman, oratory1990, campo diffuso, Flat). Tocca il nome per aprire la pagina: grafico con la misura, " +
+            "il target e la correzione, scelta del target e cursori Bassi e Inclinazione.\n\nÈ in alternativa all'Equalizzatore: " +
+            "se accendi uno, l'altro si spegne. Con AutoEQ acceso si spengono anche gli altri moduli che cambiano il suono; " +
+            "restano attivi Volume digitale, Dissolvenze anti-click, Filtro anti-DC, Saturazione morbida e Limiter.",
+        s.autoEqOn,
+    ) { d, on -> d.copy(autoEqOn = on, eq = if (on) false else d.eq, master = d.master || on) }
     "pre" -> ModInfo(
         key, "Preamp", "Guadagno all'ingresso del DSP",
         "Alza o abbassa il livello all'ingresso del DSP, da -12 a +12 dB. Spento vale 0 dB. Per evitare la " +

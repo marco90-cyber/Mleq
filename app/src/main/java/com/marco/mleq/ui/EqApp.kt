@@ -49,6 +49,7 @@ fun EqApp(env: AppEnv) {
             OverlayHost(env, env.overlay == Overlay.Log) { LogScreen(env) }
             OverlayHost(env, env.overlay == Overlay.About) { AboutScreen(env) }
             OverlayHost(env, env.overlay == Overlay.Settings) { SettingsScreen(env) }
+            OverlayHost(env, env.overlay == Overlay.AutoEq) { AutoEqScreen(env) }
         }
         com.marco.mleq.AppUpdateHost()
     }

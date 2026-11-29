@@ -38,6 +38,21 @@ data class DspSettings(
     /** Cuffia AutoEQ scelta (vuoto = nessuna). */
     val autoEqName: String = "",
 
+    // AutoEQ: scheda e pagina a parte, in alternativa all'equalizzatore. Acceso, valgono solo i filtri
+    // della cuffia e i moduli di livello e protezione (vedi [forAutoEq]).
+    val autoEqOn: Boolean = false,
+    /** Dove sta la misura della cuffia nel repository AutoEq (fonte e banco di misura). */
+    val aeqSource: String = "",
+    val aeqRig: String = "",
+    /** Chiave del target ("" = quello del laboratorio, predefinito; vedi [AutoEqTargets]). */
+    val aeqTarget: String = "",
+    /** Ritocchi al target: bassi in dB (scaffale a 105 Hz) e inclinazione in dB per ottava. */
+    val aeqBass: Float = 0f,
+    val aeqTilt: Float = 0f,
+    /** Filtri e preamp calcolati per la cuffia scelta (separati da quelli del Parametrico). */
+    val aeqBands: List<PeqBand> = emptyList(),
+    val aeqPre: Float = 0f,
+
     // Preamp
     val preampOn: Boolean = false,
     val preampDb: Float = 0f,
@@ -101,7 +116,21 @@ data class DspSettings(
     val freqs: List<Float> get() = freqsFor(bands)
 
     /** Testo per il motore nativo. [rgDb] ReplayGain del brano, [volume] volume del telefono 0..1 lineare. */
-    fun toNative(rgDb: Double = 0.0, volume: Double = 1.0): String {
+    fun toNative(rgDb: Double = 0.0, volume: Double = 1.0): String =
+        (if (autoEqOn) forAutoEq() else this).nativeText(rgDb, volume)
+
+    /**
+     * Con AutoEQ acceso suonano solo i filtri della cuffia e i moduli di livello e protezione (volume
+     * digitale, dissolvenze, anti-DC, saturazione morbida, limiter); gli altri restano come sono nelle
+     * impostazioni ma sono spenti nel motore.
+     */
+    fun forAutoEq(): DspSettings = copy(
+        eq = true, eqMode = EQ_AUTOEQ, peq = aeqBands, peqPreamp = aeqPre,
+        preampOn = false, tone = false, analogBass = false, air = false, stereo = false, dbfbMode = 0,
+        loudness = false, clarity = false, replayGain = ReplayGain.OFF, autoHeadroom = false, autoEqOn = false,
+    )
+
+    private fun nativeText(rgDb: Double, volume: Double): String {
         val sb = StringBuilder(1024)
         fun put(k: String, v: Any) { sb.append(k).append('=').append(v).append(';') }
         fun f(v: Float) = String.format(Locale.US, "%.4f", v)
@@ -174,6 +203,9 @@ data class DspSettings(
         o.put("graphic", JSONArray(List(bands) { graphic.getOrElse(it) { 0f }.toDouble() }))
         o.put("preOn", preampOn); o.put("pre", preampDb.toDouble())
         o.put("eqMode", eqMode); o.put("peqPre", peqPreamp.toDouble()); o.put("aeqName", autoEqName)
+        o.put("aeqOn", autoEqOn); o.put("aeqSrc", aeqSource); o.put("aeqRig", aeqRig); o.put("aeqTarget", aeqTarget)
+        o.put("aeqBass", aeqBass.toDouble()); o.put("aeqTilt", aeqTilt.toDouble())
+        o.put("aeqPeq", PeqBand.toJson(aeqBands)); o.put("aeqPreamp", aeqPre.toDouble())
         o.put("peq", PeqBand.toJson(peq))
         o.put("tone", tone); o.put("bass", bassDb.toDouble()); o.put("bassF", bassFreq.toDouble()); o.put("bassQ", bassQ.toDouble())
         o.put("treble", trebleDb.toDouble()); o.put("trebleF", trebleFreq.toDouble()); o.put("trebleQ", trebleQ.toDouble())
@@ -198,6 +230,9 @@ data class DspSettings(
         const val EQ_PARAMETRIC = 1
         const val EQ_AUTOEQ = 2
         const val PEQ_MAX = 16
+        const val AEQ_BASS_MIN = -6f
+        const val AEQ_BASS_MAX = 12f
+        const val AEQ_TILT_MAX = 2f
         const val MIN_FREQ = 20f
         const val MAX_FREQ = 20000f
         const val TONE_MAX_DB = 10f
@@ -306,13 +341,22 @@ data class DspSettings(
             val n = o.optInt("bands", 10).let { if (it in BAND_OPTIONS) it else 10 }
             val ga = o.optJSONArray("graphic")
             val gains = List(n) { i -> (ga?.optDouble(i, 0.0) ?: 0.0).toFloat().let { if (it.isFinite()) it.coerceIn(-GAIN, GAIN) else 0f } }
+            // prima l'AutoEQ era un modo dell'equalizzatore: ora è una scheda a parte
+            val legacyAeq = !o.has("aeqOn") && o.optInt("eqMode", EQ_GRAPHIC) == EQ_AUTOEQ
+            val peqList = PeqBand.fromJson(o.optJSONArray("peq"))
+            val peqPre = o.fl("peqPre", 0f, -30f, 0f)
             return common(o, DspSettings()).copy(
-                eq = o.optBoolean("eq", true), bands = n, graphic = gains, faithful = o.optBoolean("faithful", true),
+                eq = if (legacyAeq) false else o.optBoolean("eq", true), bands = n, graphic = gains, faithful = o.optBoolean("faithful", true),
                 preampOn = o.optBoolean("preOn", false), preampDb = o.fl("pre", 0f, -12f, 12f),
-                eqMode = o.optInt("eqMode", EQ_GRAPHIC).coerceIn(0, 2),
-                peq = PeqBand.fromJson(o.optJSONArray("peq")),
-                peqPreamp = o.fl("peqPre", 0f, -30f, 0f),
+                eqMode = if (legacyAeq) EQ_PARAMETRIC else o.optInt("eqMode", EQ_GRAPHIC).coerceIn(0, 2),
+                peq = peqList,
+                peqPreamp = peqPre,
                 autoEqName = o.optString("aeqName", ""),
+                autoEqOn = if (legacyAeq) o.optBoolean("eq", true) else o.optBoolean("aeqOn", false),
+                aeqSource = o.optString("aeqSrc", ""), aeqRig = o.optString("aeqRig", ""), aeqTarget = o.optString("aeqTarget", ""),
+                aeqBass = o.fl("aeqBass", 0f, AEQ_BASS_MIN, AEQ_BASS_MAX), aeqTilt = o.fl("aeqTilt", 0f, -AEQ_TILT_MAX, AEQ_TILT_MAX),
+                aeqBands = if (legacyAeq) peqList else PeqBand.fromJson(o.optJSONArray("aeqPeq")),
+                aeqPre = if (legacyAeq) peqPre else o.fl("aeqPreamp", 0f, -30f, 0f),
             )
         }
 

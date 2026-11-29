@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -122,27 +123,34 @@ internal fun ModuleCard(
     info: String,
     enabled: Boolean?,
     onToggle: (Boolean) -> Unit = {},
+    locked: Boolean = false,
+    onOpen: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var showInfo by remember { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxWidth()
+            .alpha(if (locked) 0.45f else 1f)
             .clip(RoundedCornerShape(24.dp))
             .background(Ml.panel)
             .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(
+                Modifier.weight(1f).then(
+                    if (onOpen != null) Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpen) else Modifier
+                )
+            ) {
                 Text(title, color = Ml.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 Text(subtitle, color = Ml.textDim, fontSize = 12.sp, lineHeight = 15.sp)
             }
             IconButton(onClick = { showInfo = true }, modifier = Modifier.size(40.dp)) {
                 Icon(Icons.Outlined.Info, contentDescription = "Cos'è", tint = Ml.textDim)
             }
-            if (enabled != null) MlSwitch(enabled, onToggle)
+            if (enabled != null) MlSwitch(enabled && !locked) { if (!locked) onToggle(it) }
         }
-        AnimatedVisibility(visible = enabled != false) {
+        AnimatedVisibility(visible = enabled != false && !locked) {
             Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
         }
     }

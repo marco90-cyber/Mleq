@@ -10,7 +10,8 @@ Ogni modulo ha una scheda con interruttore e una spiegazione (ⓘ); le schede re
 
 | Modulo | Cosa fa |
 |---|---|
-| **Equalizzatore** | Tre modi, uno alla volta: **Parametrico** (fino a 16 filtri: campana, scaffali, passa-alto, passa-basso, passa-banda, notch, con anteprima della curva; importa ed esporta testo AutoEQ / Equalizer APO e JSON), **AutoEQ** (oltre 8800 profili di cuffie inclusi nell'app, elenco aggiornabile da GitHub, cuffie salvate da te) e **Grafico** |
+| **Equalizzatore** | Due modi, uno alla volta: **Parametrico** (fino a 16 filtri: campana, scaffali, passa-alto, passa-basso, passa-banda, notch, con anteprima della curva; importa ed esporta testo AutoEQ / Equalizer APO e JSON) e **Grafico** |
+| **AutoEQ** | Scheda a parte, in alternativa all'Equalizzatore (se accendi uno si spegne l'altro). Toccando il nome si apre la pagina: cuffia da oltre 8800 profili (elenco aggiornabile da GitHub, cuffie salvate da te), grafico con **EQ, Misurata, Target e Corretta**, scelta del **target** (Harman over-ear e in-ear, oratory1990, campo diffuso, Flat) e cursori **Bassi** e **Inclinazione** che ricalcolano i filtri sulla misura della cuffia. Con AutoEQ acceso restano attivi solo Volume digitale, Dissolvenze, anti-DC, Saturazione morbida e Limiter |
 | **Grafico** | Direttamente nella pagina: 3, 5, 7, 10, 15 o 31 bande (frequenze standard, ISO per 10/15/31). "Curva fedele": i guadagni sono ricalcolati perché la curva totale passi esattamente dai cursori |
 | **Preamp** | Guadagno d'ingresso da -12 a +12 dB, con interruttore |
 | **Toni** | Bassi e alti come Poweramp: shelf con frequenza e Q (0,10–2). Predefiniti: bassi 90 Hz Q 0,80, alti 10 kHz Q 0,60 |
